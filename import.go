@@ -152,7 +152,7 @@ func importRSF(db *DB, info rsfFileInfo, cpuDir string) error {
 	}
 	sort.Strings(benches)
 
-	var copied, missing int
+	var recorded, missing int
 	for _, bench := range benches {
 		if _, have := ld.Binaries[bench]; have {
 			continue
@@ -168,20 +168,20 @@ func importRSF(db *DB, info rsfFileInfo, cpuDir string) error {
 			missing++
 			continue
 		}
-		b, err := db.copyBinary(rsf.Label, bench, binPath)
+		b, err := inspectBinary(binPath)
 		if err != nil {
-			return fmt.Errorf("copy binary %s: %w", binPath, err)
+			return fmt.Errorf("inspect binary %s: %w", binPath, err)
 		}
 		ld.Binaries[bench] = b
-		copied++
+		recorded++
 	}
 
 	if err := db.saveLabel(ld); err != nil {
 		return err
 	}
 
-	fmt.Printf("%s -> %s (%d iterations, %d binaries copied, %d missing)\n",
-		info.path, rsf.Label, len(rsf.Iterations), copied, missing)
+	fmt.Printf("%s -> %s (%d iterations, %d binaries recorded, %d missing)\n",
+		info.path, rsf.Label, len(rsf.Iterations), recorded, missing)
 	return nil
 }
 

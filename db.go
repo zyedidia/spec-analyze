@@ -5,7 +5,6 @@ import (
 	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -28,14 +27,15 @@ type Source struct {
 	ID         string    `json:"id"`
 }
 
-// Binary describes a copied binary kept under <db>/<label>/binaries/.
+// Binary describes a benchmark executable that was inspected at import time.
+// We record its sizes and content hash; the file itself is not copied into
+// the DB.
 type Binary struct {
-	Path     string    `json:"path"`
-	Size     int64     `json:"size"`      // total file size
-	CodeSize int64     `json:"code_size"` // sum of ALLOC|EXECINSTR ELF sections
-	Sha256   string    `json:"sha256"`
-	SrcPath  string    `json:"src_path"`
-	CopiedAt time.Time `json:"copied_at"`
+	Size       int64     `json:"size"`      // total file size
+	CodeSize   int64     `json:"code_size"` // sum of ALLOC|EXECINSTR ELF sections
+	Sha256     string    `json:"sha256"`
+	SrcPath    string    `json:"src_path"`
+	RecordedAt time.Time `json:"recorded_at"`
 }
 
 // LabelData is everything we know about one label.
@@ -134,54 +134,23 @@ func sha256File(path string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
-func (db *DB) copyBinary(label, benchmark, srcPath string) (Binary, error) {
-	dir := filepath.Join(db.labelDir(label), "binaries")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return Binary{}, err
-	}
+// inspectBinary measures srcPath without copying: total file size, sha256,
+// and the sum of ALLOC|EXECINSTR section sizes from the ELF header.
+func inspectBinary(srcPath string) (Binary, error) {
 	sum, size, err := sha256File(srcPath)
 	if err != nil {
 		return Binary{}, err
 	}
-	info, err := os.Stat(srcPath)
+	codeSize, err := elfCodeSize(srcPath)
 	if err != nil {
 		return Binary{}, err
-	}
-	src, err := os.Open(srcPath)
-	if err != nil {
-		return Binary{}, err
-	}
-	defer src.Close()
-
-	dst := filepath.Join(dir, benchmark)
-	tmp := dst + ".tmp"
-	df, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
-	if err != nil {
-		return Binary{}, err
-	}
-	if _, err := io.Copy(df, src); err != nil {
-		df.Close()
-		os.Remove(tmp)
-		return Binary{}, err
-	}
-	if err := df.Close(); err != nil {
-		os.Remove(tmp)
-		return Binary{}, err
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		return Binary{}, err
-	}
-	codeSize, err := elfCodeSize(dst)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: code size for %s: %v\n", dst, err)
 	}
 	return Binary{
-		Path:     filepath.Join("binaries", benchmark),
-		Size:     size,
-		CodeSize: codeSize,
-		Sha256:   sum,
-		SrcPath:  srcPath,
-		CopiedAt: time.Now(),
+		Size:       size,
+		CodeSize:   codeSize,
+		Sha256:     sum,
+		SrcPath:    srcPath,
+		RecordedAt: time.Now(),
 	}, nil
 }
 

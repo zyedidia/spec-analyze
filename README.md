@@ -1,8 +1,8 @@
 # spec-analyze
 
 A small Go tool for tracking SPEC CPU2017 results: parse `.rsf` files into a
-local database, copy the corresponding binaries, and compute runtime / binary
-size / code size overheads between configurations.
+local database, record each binary's size, and compute runtime / binary size
+/ code size overheads between configurations.
 
 ## Build
 
@@ -22,8 +22,9 @@ spec-analyze import --db <path> [--result-dir DIR] [--cpu2017 DIR] <run>...
 
 For each run number, finds every `CPU2017.<NNN>.<suite>.<size>.rsf` in
 `--result-dir` (default `~/cpu2017/result`), parses it, groups iterations
-under the rsf's `spec.cpu2017.label`, and copies each referenced binary from
-`<cpu2017>/benchspec/CPU/<bench>/exe/` into the database. The binary basename
+under the rsf's `spec.cpu2017.label`, and inspects each referenced binary
+under `<cpu2017>/benchspec/CPU/<bench>/exe/` to record its file size, code
+size, and sha256. Binaries are *not* copied into the DB. The binary basename
 is read from each benchmark's `Spec/object.pm` (`$exename`), so the few
 benchmarks that diverge from their directory suffix (`502.gcc_r` →
 `cpugcc_r`, `523.xalancbmk_r` → `cpuxalan_r`, etc.) are handled correctly.
@@ -64,8 +65,7 @@ missing from a target (or with no valid iterations) are excluded from that
 target's geomean and listed on stderr.
 
 The benchmark suffix (`_r`, `_s`, `_fr`, `_fs`, `_ir`, `_is`) is stripped in
-output. Multi-target output uses `# benchmark,...` for the header so it works
-as a gnuplot data file.
+output.
 
 ## Database layout
 
@@ -73,12 +73,10 @@ as a gnuplot data file.
 <db>/
   <label>/
     data.json         {sources, iterations, binaries}
-    binaries/
-      <benchmark>     copied executable
 ```
 
-`data.json` stores the parsed rsf data plus, per binary, the file size,
-sha256, and pre-computed code size.
+`data.json` stores the parsed rsf data plus, per binary, the source path,
+file size, sha256, and ELF code size.
 
 ## Example
 

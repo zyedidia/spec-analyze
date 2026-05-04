@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -23,11 +22,11 @@ func runCodeSize(args []string) error {
 }
 
 // labelMeasure produces a per-benchmark numeric value for one label.
-type labelMeasure func(*DB, *LabelData) map[string]float64
+type labelMeasure func(*LabelData) map[string]float64
 
 // runtimeMeans returns the mean reported_time per benchmark, restricted to
 // base-tune iterations whose per-iteration valid status is "S".
-func runtimeMeans(_ *DB, ld *LabelData) map[string]float64 {
+func runtimeMeans(ld *LabelData) map[string]float64 {
 	sums := map[string]float64{}
 	counts := map[string]int{}
 	for _, it := range ld.Iterations {
@@ -46,8 +45,8 @@ func runtimeMeans(_ *DB, ld *LabelData) map[string]float64 {
 	return out
 }
 
-// binarySizes returns the copied-binary file size per benchmark.
-func binarySizes(_ *DB, ld *LabelData) map[string]float64 {
+// binarySizes returns the recorded total file size per benchmark.
+func binarySizes(ld *LabelData) map[string]float64 {
 	out := map[string]float64{}
 	for b, bin := range ld.Binaries {
 		out[b] = float64(bin.Size)
@@ -55,23 +54,12 @@ func binarySizes(_ *DB, ld *LabelData) map[string]float64 {
 	return out
 }
 
-// binaryCodeSizes returns the ELF code size per benchmark (sum of ALLOC|EXECINSTR
-// sections). Falls back to reading the on-disk binary if the DB row is from an
-// older import that didn't record the field.
-func binaryCodeSizes(db *DB, ld *LabelData) map[string]float64 {
+// binaryCodeSizes returns the ELF code size per benchmark (sum of
+// ALLOC|EXECINSTR section sizes), recorded at import time.
+func binaryCodeSizes(ld *LabelData) map[string]float64 {
 	out := map[string]float64{}
 	for b, bin := range ld.Binaries {
-		if bin.CodeSize > 0 {
-			out[b] = float64(bin.CodeSize)
-			continue
-		}
-		path := filepath.Join(db.labelDir(ld.Label), filepath.FromSlash(bin.Path))
-		sz, err := elfCodeSize(path)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: code size for %s/%s: %v\n", ld.Label, b, err)
-			continue
-		}
-		out[b] = float64(sz)
+		out[b] = float64(bin.CodeSize)
 	}
 	return out
 }
@@ -131,7 +119,7 @@ func runCompare(args []string, cmd string, measure labelMeasure) error {
 	if err != nil {
 		return err
 	}
-	baseVals := measure(db, base)
+	baseVals := measure(base)
 	if len(baseVals) == 0 {
 		return fmt.Errorf("baseline %q has no measurable benchmarks", baseline)
 	}
@@ -145,7 +133,7 @@ func runCompare(args []string, cmd string, measure labelMeasure) error {
 		if err != nil {
 			return err
 		}
-		tv := measure(db, ld)
+		tv := measure(ld)
 
 		var logSum float64
 		var n int
@@ -204,7 +192,7 @@ func printTable(benches, targets []string, rows map[string]map[string]float64, g
 		}
 		return
 	}
-	fmt.Print("# benchmark")
+	fmt.Print("benchmark")
 	for _, t := range targets {
 		fmt.Printf(",%s", t)
 	}
