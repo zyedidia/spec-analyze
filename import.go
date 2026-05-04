@@ -24,13 +24,15 @@ var runFilenameRE = regexp.MustCompile(`^CPU2017\.(\d+)\.([^.]+)\.([^.]+)\.rsf$`
 func runImport(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "Usage: spec-analyze import --db <path> [--result-dir <dir>] [--cpu2017 <dir>] <run>...")
+		fmt.Fprintln(fs.Output(), "Usage: spec-analyze import --db <path> [--result-dir <dir>] [--cpu2017 <dir>] [--copy-binaries] <run>...")
 		fs.PrintDefaults()
 	}
 	var dbPath, resultDir, cpuDir string
+	var copyBins bool
 	fs.StringVar(&dbPath, "db", "", "database directory (required)")
 	fs.StringVar(&resultDir, "result-dir", expandHome("~/cpu2017/result"), "SPEC result directory")
 	fs.StringVar(&cpuDir, "cpu2017", expandHome("~/cpu2017"), "SPEC CPU2017 root (for binaries)")
+	fs.BoolVar(&copyBins, "copy-binaries", false, "copy each referenced binary into <db>/<label>/binaries/")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -65,7 +67,7 @@ func runImport(args []string) error {
 			continue
 		}
 		for _, info := range files {
-			if err := importRSF(db, info, cpuDir); err != nil {
+			if err := importRSF(db, info, cpuDir, copyBins); err != nil {
 				fmt.Fprintf(os.Stderr, "error: %s: %v\n", info.path, err)
 			}
 		}
@@ -102,7 +104,7 @@ func findRunRSF(dir string, run int) ([]rsfFileInfo, error) {
 	return out, nil
 }
 
-func importRSF(db *DB, info rsfFileInfo, cpuDir string) error {
+func importRSF(db *DB, info rsfFileInfo, cpuDir string, copyBins bool) error {
 	rsf, err := parseRSFFile(info.path)
 	if err != nil {
 		return err
@@ -168,9 +170,14 @@ func importRSF(db *DB, info rsfFileInfo, cpuDir string) error {
 			missing++
 			continue
 		}
-		b, err := inspectBinary(binPath)
+		var b Binary
+		if copyBins {
+			b, err = db.copyBinary(rsf.Label, bench, binPath)
+		} else {
+			b, err = inspectBinary(binPath)
+		}
 		if err != nil {
-			return fmt.Errorf("inspect binary %s: %w", binPath, err)
+			return fmt.Errorf("record binary %s: %w", binPath, err)
 		}
 		ld.Binaries[bench] = b
 		recorded++
@@ -180,8 +187,12 @@ func importRSF(db *DB, info rsfFileInfo, cpuDir string) error {
 		return err
 	}
 
-	fmt.Printf("%s -> %s (%d iterations, %d binaries recorded, %d missing)\n",
-		info.path, rsf.Label, len(rsf.Iterations), recorded, missing)
+	verb := "recorded"
+	if copyBins {
+		verb = "copied"
+	}
+	fmt.Printf("%s -> %s (%d iterations, %d binaries %s, %d missing)\n",
+		info.path, rsf.Label, len(rsf.Iterations), recorded, verb, missing)
 	return nil
 }
 

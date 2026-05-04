@@ -17,17 +17,23 @@ Produces a `spec-analyze` binary in the working directory.
 ### `import`
 
 ```
-spec-analyze import --db <path> [--result-dir DIR] [--cpu2017 DIR] <run>...
+spec-analyze import --db <path> [--result-dir DIR] [--cpu2017 DIR] [--copy-binaries] <run>...
 ```
 
 For each run number, finds every `CPU2017.<NNN>.<suite>.<size>.rsf` in
 `--result-dir` (default `~/cpu2017/result`), parses it, groups iterations
 under the rsf's `spec.cpu2017.label`, and inspects each referenced binary
 under `<cpu2017>/benchspec/CPU/<bench>/exe/` to record its file size, code
-size, and sha256. Binaries are *not* copied into the DB. The binary basename
-is read from each benchmark's `Spec/object.pm` (`$exename`), so the few
-benchmarks that diverge from their directory suffix (`502.gcc_r` →
-`cpugcc_r`, `523.xalancbmk_r` → `cpuxalan_r`, etc.) are handled correctly.
+size, and sha256. The binary basename is read from each benchmark's
+`Spec/object.pm` (`$exename`), so the few benchmarks that diverge from
+their directory suffix (`502.gcc_r` → `cpugcc_r`, `523.xalancbmk_r` →
+`cpuxalan_r`, etc.) are handled correctly.
+
+Pass `--copy-binaries` to also copy each binary into
+`<db>/<label>/binaries/<benchmark>`. Without it, only the recorded metadata
+is stored — sufficient for `size` / `codesize` / `overhead` but no help if
+you later need the executables themselves (e.g. for new measurements after
+the originals have been rebuilt).
 
 Re-imports of the same rsf file are deduped by sha256.
 
@@ -73,6 +79,8 @@ output.
 <db>/
   <label>/
     data.json         {sources, iterations, binaries}
+    binaries/         only present if --copy-binaries was used
+      <benchmark>     copied executable
 ```
 
 `data.json` stores the parsed rsf data plus, per binary, the source path,

@@ -28,13 +28,14 @@ type Source struct {
 }
 
 // Binary describes a benchmark executable that was inspected at import time.
-// We record its sizes and content hash; the file itself is not copied into
-// the DB.
+// We always record its sizes and content hash; if --copy-binaries was set
+// during import, Path holds the in-DB relative path to the copied file.
 type Binary struct {
 	Size       int64     `json:"size"`      // total file size
 	CodeSize   int64     `json:"code_size"` // sum of ALLOC|EXECINSTR ELF sections
 	Sha256     string    `json:"sha256"`
 	SrcPath    string    `json:"src_path"`
+	Path       string    `json:"path,omitempty"` // set only when copied into the DB
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
@@ -152,6 +153,49 @@ func inspectBinary(srcPath string) (Binary, error) {
 		SrcPath:    srcPath,
 		RecordedAt: time.Now(),
 	}, nil
+}
+
+// copyBinary inspects srcPath and copies it into <db>/<label>/binaries/<benchmark>.
+// The returned Binary has Path set to the in-DB relative location.
+func (db *DB) copyBinary(label, benchmark, srcPath string) (Binary, error) {
+	b, err := inspectBinary(srcPath)
+	if err != nil {
+		return Binary{}, err
+	}
+	dir := filepath.Join(db.labelDir(label), "binaries")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return Binary{}, err
+	}
+	info, err := os.Stat(srcPath)
+	if err != nil {
+		return Binary{}, err
+	}
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return Binary{}, err
+	}
+	defer src.Close()
+
+	dst := filepath.Join(dir, benchmark)
+	tmp := dst + ".tmp"
+	df, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return Binary{}, err
+	}
+	if _, err := io.Copy(df, src); err != nil {
+		df.Close()
+		os.Remove(tmp)
+		return Binary{}, err
+	}
+	if err := df.Close(); err != nil {
+		os.Remove(tmp)
+		return Binary{}, err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return Binary{}, err
+	}
+	b.Path = filepath.Join("binaries", benchmark)
+	return b, nil
 }
 
 // elfCodeSize sums the sizes of all ALLOC + EXECINSTR sections — i.e. the
